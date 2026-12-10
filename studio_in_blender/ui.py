@@ -10,6 +10,14 @@ ENGINE = RobloxStudioEngine.bl_idname
 DISPLAY = {"view_transform": "Standard", "look": "None", "exposure": 0.0, "gamma": 1.0}
 
 
+EEVEE_IDS = {"BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"}       # 4.2-4.4 call it EEVEE_NEXT, 5.x EEVEE again
+
+
+def eevee_id() -> str:
+    """The EEVEE engine id this Blender knows (the fallback engine when leaving the preview)."""
+    return "BLENDER_EEVEE_NEXT" if (4, 2, 0) <= bpy.app.version < (5, 0, 0) else "BLENDER_EEVEE"
+
+
 def display_ok(scene) -> bool:
     v = scene.view_settings
     return (v.view_transform == DISPLAY["view_transform"] and v.look == DISPLAY["look"]
@@ -174,7 +182,7 @@ def exit_preview(context, shading: str = ""):
     scene, s, space = context.scene, context.scene.roblox, _view3d_space(context)
     saved = ast.literal_eval(s.saved_view) if s.saved_view else {}
     if scene.render.engine == ENGINE:
-        scene.render.engine = s.saved_engine or "BLENDER_EEVEE_NEXT"
+        scene.render.engine = s.saved_engine or eevee_id()
         v = scene.view_settings
         for k in ("view_transform", "look", "exposure", "gamma"):
             if k in saved:
@@ -321,16 +329,30 @@ _SHARED_CONTEXTS = {"material", "data", "object", "texture", "particle", "physic
                     "bone", "bone_constraint", "view_layer"}
 
 
+def _share_panel(ce) -> bool:
+    """Show a Blender panel with this engine too: add it to the panel's COMPAT_ENGINES in place. A set or
+    list (Blender's own panels use sets) is extended; a tuple or frozenset is left as its owner made it."""
+    if isinstance(ce, set):
+        ce.add(ENGINE)
+        return True
+    if isinstance(ce, list):
+        ce.append(ENGINE)
+        return True
+    return False
+
+
 def register():
     for c in CLASSES:
         bpy.utils.register_class(c)
     for p in bpy.types.Panel.__subclasses__():
-        ce = getattr(p, "COMPAT_ENGINES", None)
-        if ce is None or ENGINE in ce or "BLENDER_EEVEE_NEXT" not in ce:
+        try:                                              # another add-on's panel can never stop us loading
+            ce = getattr(p, "COMPAT_ENGINES", None)
+            if ce is None or ENGINE in ce or not any(e in ce for e in EEVEE_IDS):   # ce may be a set, list or tuple
+                continue
+            if getattr(p, "bl_context", "") in _SHARED_CONTEXTS and _share_panel(ce):
+                _ADDED.append(p)
+        except Exception:
             continue
-        if getattr(p, "bl_context", "") in _SHARED_CONTEXTS:
-            ce.add(ENGINE)
-            _ADDED.append(p)
     bpy.types.VIEW3D_MT_view.append(menu_func)
     bpy.types.VIEW3D_HT_header.append(header_button)
     kc = bpy.context.window_manager.keyconfigs.addon
@@ -354,7 +376,14 @@ def unregister():
     bpy.types.VIEW3D_HT_header.remove(header_button)
     bpy.types.VIEW3D_MT_view.remove(menu_func)
     for p in _ADDED:
-        p.COMPAT_ENGINES.discard(ENGINE)
+        ce = getattr(p, "COMPAT_ENGINES", None)
+        try:
+            if isinstance(ce, set):
+                ce.discard(ENGINE)
+            elif isinstance(ce, list) and ENGINE in ce:
+                ce.remove(ENGINE)
+        except Exception:
+            pass
     _ADDED.clear()
     for c in reversed(CLASSES):
         bpy.utils.unregister_class(c)

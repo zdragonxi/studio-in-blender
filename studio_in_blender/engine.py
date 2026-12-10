@@ -58,8 +58,9 @@ class RobloxStudioEngine(bpy.types.RenderEngine):
     bl_use_preview = False
     bl_use_eevee_viewport = True                          # Material Preview keeps working (EEVEE)
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, *args, **kwargs):
+        # Blender 4.4+ constructs bpy subclasses with arguments that must reach bpy_struct; 4.3 passes none
+        super().__init__(*args, **kwargs)
         self.renderer = None
         self.parts = {}                                   # object name -> [MeshPart]
         self.materials = {}                               # object name -> [MaterialInputs per slot]
@@ -67,6 +68,8 @@ class RobloxStudioEngine(bpy.types.RenderEngine):
         self.light_key = None
         self.geometry_changed_at = 0.0
         self._sky_key, self._sky_changed = None, 0.0
+        self.update_error = None
+        self._reported = set()
         self.extract_s = {}                               # object name -> last extraction time (s)
         self.deferred = {}                                # object name -> time of its latest deferred edit
         self.error = None
@@ -78,6 +81,39 @@ class RobloxStudioEngine(bpy.types.RenderEngine):
         self.report({"ERROR"}, "Roblox Studio is a viewport engine: use Rendered shading in the 3D Viewport")
 
     def view_update(self, context, depsgraph):
+        try:
+            self._view_update(depsgraph)
+            self.update_error = None
+        except Exception as e:                            # shown in the viewport by view_draw
+            self.update_error = self._failure(e)
+
+    def _failure(self, e) -> str:
+        """One console line + traceback per distinct failure; the message the viewport shows."""
+        import traceback
+        msg = f"Roblox Studio: {type(e).__name__}: {e}"
+        if msg not in self._reported:
+            self._reported.add(msg)
+            print(msg, flush=True)
+            print(traceback.format_exc(), flush=True)
+        return msg
+
+    @staticmethod
+    def _draw_message(msg: str, w: int, h: int):
+        """Draw a failure over the viewport (never a silent gray)."""
+        import blf
+        import textwrap
+        gpu.state.blend_set("ALPHA")
+        font = 0
+        blf.size(font, 14)
+        blf.color(font, 1.0, 0.85, 0.35, 1.0)
+        lines = (["Roblox Studio preview could not draw this view:"] + textwrap.wrap(msg, 110)
+                 + ["Details are in the system console (Window > Toggle System Console)."])
+        for i, line in enumerate(lines):
+            blf.position(font, 70, h - 120 - 20 * i, 0)           # clear of the toolbar and view label
+            blf.draw(font, line)
+        gpu.state.blend_set("NONE")
+
+    def _view_update(self, depsgraph):
         from . import surface
         first = not self.parts and not self.items
         dirty_geo, dirty_mesh, dirty_mat = set(), set(), False
@@ -203,13 +239,13 @@ class RobloxStudioEngine(bpy.types.RenderEngine):
             gpu.state.blend_set("NONE")
             draw_texture_2d(disp, (0, 0), w, h)
             self.error = None
-        except Exception as e:                            # never leave the viewport black without a reason
-            import traceback
-            msg = f"Roblox Studio: {type(e).__name__}: {e}"
-            if msg != self.error:
-                print(traceback.format_exc())
-                self.error = msg
-            self.report({"ERROR"}, msg)
+        except Exception as e:                            # never leave the viewport gray without a reason
+            self.error = self._failure(e)
+            self.report({"ERROR"}, self.error)
+            self._draw_message(self.error, w, h)
+            return
+        if self.update_error:
+            self._draw_message(self.update_error, w, h)
 
 
 def register():

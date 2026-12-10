@@ -56,10 +56,16 @@ def read(tex: gpu.types.GPUTexture) -> np.ndarray:
 
 
 def batch(shader, attrs: dict, indices=None) -> gpu.types.GPUBatch:
-    n = len(next(iter(attrs.values())))
-    vbo = gpu.types.GPUVertBuf(shader.format_calc(), n)
-    for k, v in attrs.items():
-        vbo.attr_fill(k, np.ascontiguousarray(v, np.float32))
+    """Float vertex attributes by name. The vertex format is built explicitly: Blender 5.x cannot fill a
+    shader.format_calc() format by attribute name, and an explicit format works on every version."""
+    arrays = {k: np.ascontiguousarray(v, np.float32) for k, v in attrs.items()}
+    fmt = gpu.types.GPUVertFormat()
+    for k, a in arrays.items():
+        fmt.attr_add(id=k, comp_type="F32", len=int(a.shape[1]) if a.ndim > 1 else 1, fetch_mode="FLOAT")
+    n = len(next(iter(arrays.values())))
+    vbo = gpu.types.GPUVertBuf(fmt, n)
+    for k, a in arrays.items():
+        vbo.attr_fill(k, a)
     if indices is None:
         return gpu.types.GPUBatch(type="TRIS", buf=vbo)
     ibo = gpu.types.GPUIndexBuf(type="TRIS", seq=np.asarray(indices, np.int32).reshape(-1, 3).tolist())
