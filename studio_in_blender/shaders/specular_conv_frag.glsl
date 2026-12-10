@@ -28,7 +28,8 @@ void main()
     vec3 H = T * (sin_t * cos(phi)) + B * (sin_t * sin(phi)) + N * cos_t;
     vec3 L = 2.0 * dot(N, H) * H - N;
     float w = clamp(dot(N, L), 0.0, 1.0);
-    sum += textureLod(sourceCube, L, 0.0).rgb * w;
+    /* Base level with zero gradients: textureLod on a cube does not translate to Metal in Blender. */
+    sum += textureGrad(sourceCube, L, vec3(0.0), vec3(0.0)).rgb * w;
     wsum += w;
   }
   vec3 c = sum / wsum;

@@ -1,24 +1,25 @@
 /* The prefiltered outdoor / indoor environment levels, sampled trilinearly. Defined ahead of the
- * features library, which uses outdoor_env for the fog colour. */
+ * features library, which uses outdoor_env for the fog colour. Each cube has one level; it is read
+ * with zero gradients (= that level) because Blender cannot translate textureLod on a cube to Metal. */
 
 vec3 outdoor_level(int k, vec3 d)
 {
-  if (k == 0) return textureLod(envOut0, d, 0.0).rgb;
-  if (k == 1) return textureLod(envOut1, d, 0.0).rgb;
-  if (k == 2) return textureLod(envOut2, d, 0.0).rgb;
-  if (k == 3) return textureLod(envOut3, d, 0.0).rgb;
-  if (k == 4) return textureLod(envOut4, d, 0.0).rgb;
-  return textureLod(envOut5, d, 0.0).rgb;
+  if (k == 0) return textureGrad(envOut0, d, vec3(0.0), vec3(0.0)).rgb;
+  if (k == 1) return textureGrad(envOut1, d, vec3(0.0), vec3(0.0)).rgb;
+  if (k == 2) return textureGrad(envOut2, d, vec3(0.0), vec3(0.0)).rgb;
+  if (k == 3) return textureGrad(envOut3, d, vec3(0.0), vec3(0.0)).rgb;
+  if (k == 4) return textureGrad(envOut4, d, vec3(0.0), vec3(0.0)).rgb;
+  return textureGrad(envOut5, d, vec3(0.0), vec3(0.0)).rgb;
 }
 
 vec3 indoor_level(int k, vec3 d)
 {
-  if (k == 0) return textureLod(envIn0, d, 0.0).rgb;
-  if (k == 1) return textureLod(envIn1, d, 0.0).rgb;
-  if (k == 2) return textureLod(envIn2, d, 0.0).rgb;
-  if (k == 3) return textureLod(envIn3, d, 0.0).rgb;
-  if (k == 4) return textureLod(envIn4, d, 0.0).rgb;
-  return textureLod(envIn5, d, 0.0).rgb;
+  if (k == 0) return textureGrad(envIn0, d, vec3(0.0), vec3(0.0)).rgb;
+  if (k == 1) return textureGrad(envIn1, d, vec3(0.0), vec3(0.0)).rgb;
+  if (k == 2) return textureGrad(envIn2, d, vec3(0.0), vec3(0.0)).rgb;
+  if (k == 3) return textureGrad(envIn3, d, vec3(0.0), vec3(0.0)).rgb;
+  if (k == 4) return textureGrad(envIn4, d, vec3(0.0), vec3(0.0)).rgb;
+  return textureGrad(envIn5, d, vec3(0.0), vec3(0.0)).rgb;
 }
 
 /* Trilinear across the separately stored levels. */
