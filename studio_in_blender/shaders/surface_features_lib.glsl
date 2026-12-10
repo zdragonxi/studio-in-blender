@@ -73,8 +73,6 @@ float lighting_shadow(vec3 p, vec3 n)
 /* Atmosphere on geometry: visibility exp2(z * distance + x), fog colour = the prefiltered sky seen
  * through the point at lod 5 * max(y, visibility). For an Atmosphere: x = 0, y = Offset,
  * z = -0.14427 * Density^4 (i.e. exp(-0.1 Density^4 d)). fogColor.w enables it. */
-vec3 outdoor_env(vec3 d, float lod);
-
 vec3 lighting_fog(vec3 hdr, vec3 V, float dist)
 {
   if (frame.fogColor.w < 0.5) {

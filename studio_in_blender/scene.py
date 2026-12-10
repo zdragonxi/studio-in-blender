@@ -69,7 +69,7 @@ def baseplate_items(color255=(91, 91, 91), grid: bool = True) -> list:
         uv = np.stack([-pos[:, 0], pos[:, 1]], 1) / GRID_STUDS      # Roblox x, z in tiles
         nor = np.tile(np.array([0, 0, 1], np.float32), (6, 1))
         tan = np.tile(np.array([1, 0, 0, 1], np.float32), (6, 1))
-        part = surface.MeshPart(0, {"pos": pos, "nor": nor, "tan": tan, "uv": uv.astype(np.float32)}, 2)
+        part = surface.MeshPart(0, {"pos": pos, "nor": nor, "tng": tan, "uv": uv.astype(np.float32)}, 2)
         mi = surface.MaterialInputs(base_image=img, alpha_from_base=True, alpha_mode=1, surface_mode=1,
                                     surface_color=(0.0, 0.0, 0.0), part_color=tuple(np.asarray(color255) / 255.0),
                                     plastic_roughness=0.6)
@@ -94,7 +94,7 @@ def baseplate_item(color255=(91, 91, 91)) -> surface.SceneItem:
     pos = np.array(pos, np.float32); nor = np.array(nor, np.float32)
     tan = np.tile(np.array([1, 0, 0, 1], np.float32), (len(pos), 1))
     uv = np.zeros((len(pos), 2), np.float32)
-    part = surface.MeshPart(0, {"pos": pos, "nor": nor, "tan": tan, "uv": uv}, len(pos) // 3)
+    part = surface.MeshPart(0, {"pos": pos, "nor": nor, "tng": tan, "uv": uv}, len(pos) // 3)
     c = np.asarray(color255, float) / 255.0
     mi = surface.MaterialInputs(base_color=(*_srgb_to_linear(c), 1.0), surface_mode=1, part_color=tuple(c),
                                 plastic_roughness=0.6)

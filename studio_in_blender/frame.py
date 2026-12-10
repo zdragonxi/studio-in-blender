@@ -5,12 +5,19 @@ uses them); the sky and the sun / moon get the camera's rotation in Roblox space
 """
 from __future__ import annotations
 
+import traceback
+
 import gpu
 import numpy as np
 
 from . import ao, assets, env, gpu_util as gu, image_process, lighting, post, shadows, skylight, sky, surface
 
 TO_RBX = surface.TO_RBX
+# Optional passes that failed on this GPU (e.g. a shader its graphics backend can't compile): each is
+# turned off for the rest of the session and named in the Roblox Lighting panel; the frame still draws.
+LABELS = {"shadows": "Shadows", "skylight": "Voxel skylight", "hbao": "Ambient occlusion", "bloom": "Bloom",
+          "sunrays": "Sun rays"}
+DISABLED: dict = {}
 PROFILE = None           # dev only: a dict to fill with per-pass times (ms, GPU-synchronised); None = off
 
 
@@ -30,6 +37,27 @@ def _mark(name, tex=None):
     last = PROFILE.get("_t", now)
     PROFILE[name] = PROFILE.get(name, 0.0) + (now - last) * 1000.0
     PROFILE["_t"] = now
+
+
+def optional_pass(name, fn):
+    """Run one optional pass; on failure turn only that feature off (once, with the reason in the console)."""
+    if name in DISABLED:
+        return None
+    vp = gpu.state.viewport_get()
+    try:
+        return fn()
+    except Exception as e:                               # noqa: BLE001 - any failure: drop the feature, keep the frame
+        DISABLED[name] = f"{type(e).__name__}: {e}"
+        print(f"Roblox Studio: {LABELS[name]} turned off - this GPU could not run it: {type(e).__name__}: {e}")
+        traceback.print_exc()
+        gpu.state.viewport_set(*vp)
+        gpu.state.depth_test_set("NONE"); gpu.state.depth_mask_set(False)
+        gpu.state.blend_set("NONE"); gpu.state.face_culling_set("NONE")
+        return None
+
+
+def disabled_labels() -> list:
+    return [LABELS[k] for k in LABELS if k in DISABLED]
 
 
 def camera_terms(view_b: np.ndarray, proj: np.ndarray):
@@ -100,22 +128,31 @@ class Renderer:
         features = dict(features or {})
         frame_extra = dict(frame_extra or {})
         if sun_shadows and items:
-            self.shadows.render(items, cam_r, view_dir_r, proj, fr.sun_dir, fr.shadow_softness)
-            features["evsmTex"] = self.shadows.atlas
-            frame_extra.update(self.shadows.frame_extra(fr.sun_dir))
+            def _shadows():
+                self.shadows.render(items, cam_r, view_dir_r, proj, fr.sun_dir, fr.shadow_softness)
+                return self.shadows.atlas, self.shadows.frame_extra(fr.sun_dir)
+            got = optional_pass("shadows", _shadows)
+            if got is not None:
+                features["evsmTex"] = got[0]
+                frame_extra.update(got[1])
             _mark("shadows", self.shadows.atlas)
         if voxel_skylight and items:
-            if skylight_bake:
-                self.skylight.update(items)
-            if self.skylight.texture is not None:
-                features["skyGridTex"] = self.skylight.texture
-                frame_extra.update(self.skylight.frame_extra())
+            def _skylight():
+                if skylight_bake:
+                    self.skylight.update(items)
+                return (self.skylight.texture, self.skylight.frame_extra()) if self.skylight.texture is not None else None
+            got = optional_pass("skylight", _skylight)
+            if got is not None:
+                features["skyGridTex"] = got[0]
+                frame_extra.update(got[1])
             _mark("skylight")
         self.ao.prepass(items, vp_b, (w, h))
         _mark("prepass", self.ao.position)
         if hbao and items:
-            features["aoTex"] = self.ao.compute(cam_r, ao_patterns)
-            frame_extra["aoParams"] = (1.0, 0.0, 0.0, 0.0)
+            ao_tex = optional_pass("hbao", lambda: self.ao.compute(cam_r, ao_patterns))
+            if ao_tex is not None:
+                features["aoTex"] = ao_tex
+                frame_extra["aoParams"] = (1.0, 0.0, 0.0, 0.0)
             _mark("hbao", self.ao.full)
         # UNORM like Studio's 10-bit scene target (the shaders quantise to 10 bits): additive passes
         # (sun / moon) saturate at 1.0 encoded,
@@ -140,10 +177,11 @@ class Renderer:
         _mark("surfaces", scene)
         effects = effects if effects is not None else {}
         bl = effects.get("bloom")
-        bloom_tex = post.bloom(scene, w, h, *bl) if bl else None
+        bloom_tex = optional_pass("bloom", lambda: post.bloom(scene, w, h, *bl)) if bl else None
         _mark("bloom", bloom_tex)
         sr = effects.get("sunrays")
-        rays_tex = post.sunrays(self.ao.position, w, h, cam_r, view_dir_r, rot_r, proj, fr.sun_body if fr.sun_body is not None else fr.sun_dir, *sr) if sr else None
+        sun = fr.sun_body if fr.sun_body is not None else fr.sun_dir
+        rays_tex = optional_pass("sunrays", lambda: post.sunrays(self.ao.position, w, h, cam_r, view_dir_r, rot_r, proj, sun, *sr)) if sr else None
         e = fr.exposure / 0.25
         display = gu.offscreen_draw((w, h), lambda: image_process.draw(scene, tonemap, srgb_decode=srgb_decode,
                                                                        bloom=bloom_tex, rays=rays_tex, exposure_e=e),

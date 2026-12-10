@@ -20,7 +20,7 @@ from . import gpu_util as gu
 
 REF_PIXELS = 1920 * 1080
 BLOOM_STRUCT = "struct BloomData { vec4 size; vec4 params; };\n"
-RAYS_STRUCT = ("struct RaysData { vec4 size; vec4 params; vec4 sun; vec4 sunView; vec4 tan; vec4 color; "
+RAYS_STRUCT = ("struct RaysData { vec4 size; vec4 params; vec4 sun; vec4 sunView; vec4 tanHalf; vec4 color; "
                "vec4 cameraPos; vec4 viewDir; };\n")
 _SH: dict = {}
 _NOISE: dict = {}

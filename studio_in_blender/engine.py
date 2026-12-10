@@ -8,7 +8,7 @@ import gpu
 import numpy as np
 from gpu_extras.presets import draw_texture_2d
 
-from . import props
+from . import gpu_util as gu, props
 
 GEOMETRY_TYPES = {"MESH", "CURVE", "SURFACE", "META", "FONT", "CURVES"}
 SKYLIGHT_SETTLE = 0.5        # seconds of unchanged geometry before the voxel skylight is re-baked
@@ -107,7 +107,7 @@ class RobloxStudioEngine(bpy.types.RenderEngine):
         blf.size(font, 14)
         blf.color(font, 1.0, 0.85, 0.35, 1.0)
         lines = (["Roblox Studio preview could not draw this view:"] + textwrap.wrap(msg, 110)
-                 + ["Details are in the system console (Window > Toggle System Console)."])
+                 + [gu.console_hint()])
         for i, line in enumerate(lines):
             blf.position(font, 70, h - 120 - 20 * i, 0)           # clear of the toolbar and view label
             blf.draw(font, line)
@@ -231,7 +231,7 @@ class RobloxStudioEngine(bpy.types.RenderEngine):
                     self._baseplate = scene_mod.baseplate_items(bkey[0])
                     self._baseplate_key = bkey
                 items += self._baseplate
-            self._skylight(s, items)
+            frame.optional_pass("skylight", lambda: self._skylight(s, items))   # background bake + upload
             disp, _, _ = self.renderer.render(
                 items, np.array(rv3d.view_matrix), np.array(rv3d.window_matrix), (w, h), srgb_decode=True,
                 sun_shadows=s.global_shadows, hbao=s.hbao, voxel_skylight=s.voxel_skylight, skylight_bake=False,

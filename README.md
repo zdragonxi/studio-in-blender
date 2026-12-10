@@ -116,7 +116,7 @@ Details are in [`docs/how-it-works.md`](docs/how-it-works.md).
 ## Limits
 
 - **Viewport only.** F12 renders are not supported.
-- **GPU.** The surface shader uses about 24 texture units per stage. That's fine on current NVIDIA, AMD and Intel desktop GPUs. It is tested with Blender's OpenGL backend on Windows; the Vulkan and Metal backends are untested.
+- **GPU.** The surface shader uses 21 textures per stage. That's fine on current NVIDIA, AMD, Intel and Apple GPUs. It is tested on Windows with Blender's OpenGL backend (Blender 4.3, 4.4, 5.1 and 5.2) and its Vulkan backend (5.1 and 5.2). On macOS (Metal) the shaders follow Blender's Metal rules but haven't been run on a Mac yet. If one of the optional passes (shadows, voxel skylight, ambient occlusion, bloom, sun rays) can't run on your GPU, it turns itself off, and the Roblox Lighting panel says which; the rest of the preview keeps drawing.
 - **Soft lighting style.** In the default place, Studio darkens metal reflections that face nearby geometry. This isn't reproduced: metals near other objects read up to about 20/255 brighter than in Studio.
 - **Baseplate.** Its grid is drawn from a procedural pattern of the same layout (8-stud tiles, 1- and 4-stud lines, black at Transparency 0.8), not from Studio's own texture. The template's SpawnLocation isn't included.
 - **Sun, moon and stars.** The new-place sun is a procedural soft disc; the moon uses Studio's built-in image, not the new-place Sky's own moon. Stars aren't drawn.
@@ -134,7 +134,7 @@ Details are in [`docs/how-it-works.md`](docs/how-it-works.md).
 
 ## Contributing
 
-- **Bug reports:** open an issue with your Blender version, GPU, OS, what you did, and any `Roblox Studio:` lines from Blender's console. For a visual difference, attach a Studio and a Blender screenshot of the same asset from the same angle.
+- **Bug reports:** open an issue with your Blender version, GPU, OS, what you did, and any `Roblox Studio:` lines from Blender's console. To see the console on Windows, use Window > Toggle System Console. On macOS, start Blender from Terminal with `/Applications/Blender.app/Contents/MacOS/Blender`. On Linux, start Blender from a terminal. For a visual difference, attach a Studio and a Blender screenshot of the same asset from the same angle.
 - **Pull requests:** say what you compared against in Studio. The extension must run on Blender's own Python with only its bundled numpy.
 - Contributions are released under the same MIT license.
 

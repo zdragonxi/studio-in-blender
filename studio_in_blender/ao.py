@@ -13,7 +13,7 @@ _SH: dict = {}
 
 
 def _shaders():
-    if not _SH:
+    if "pre" not in _SH:
         ci = gpu.types.GPUShaderCreateInfo()
         ci.vertex_in(0, "VEC3", "pos"); ci.vertex_in(1, "VEC3", "nor")
         iface = gpu.types.GPUStageInterfaceInfo("pre_iface"); iface.smooth("VEC3", "v_nor"); iface.smooth("VEC3", "v_pos")
@@ -22,7 +22,13 @@ def _shaders():
         ci.uniform_buf(0, "DepthPass", "dpass"); ci.uniform_buf(1, "SurfaceObject", "obj")
         ci.fragment_out(0, "VEC4", "out_position"); ci.fragment_out(1, "VEC4", "out_normal")
         ci.vertex_source(gu.glsl("depth_vert.glsl")); ci.fragment_source(gu.glsl("depth_frag.glsl"))
-        _SH["pre"] = gpu.shader.create_from_info(ci)
+        _SH["pre"] = gu.compile_shader(ci, ("depth_vert.glsl", "depth_frag.glsl"))
+    return _SH
+
+
+def _hbao_shaders():
+    """Compiled apart from the pre-pass, so a GPU that can't run HBAO only loses the ambient occlusion."""
+    if "hbao" not in _SH:
         _SH["hbao"] = gu.make_shader("fullscreen_vert.glsl", "hbao_frag.glsl", vertex_in=(("VEC2", "pos"),),
                                      varyings=(("VEC2", "ndc"),),
                                      samplers=(("FLOAT_2D", "positionMap"), ("FLOAT_2D", "normalMap")),
@@ -72,7 +78,7 @@ class AmbientOcclusion:
         gpu.state.viewport_set(*vp)
 
     def compute(self, cam_r, patterns=6):
-        sh = _shaders()
+        sh = _hbao_shaders()
         w, h = self.size
         u = np.zeros((2, 4), np.float32)
         u[0, :3] = cam_r

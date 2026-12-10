@@ -1,6 +1,10 @@
 """GPU helpers shared by the passes (Blender 4.3 `gpu` module)."""
 from __future__ import annotations
 
+import os
+import re
+import sys
+import tempfile
 from pathlib import Path
 
 import gpu
@@ -12,6 +16,80 @@ _LIB = "common_lib.glsl"
 
 def glsl(name: str) -> str:
     return (SHADER_DIR / name).read_text(encoding="utf-8")
+
+
+def console_hint() -> str:
+    """Where this platform shows Blender's console output."""
+    if sys.platform == "win32":
+        return "Details are in the system console (Window > Toggle System Console)."
+    if sys.platform == "darwin":
+        return "For details, start Blender from Terminal: /Applications/Blender.app/Contents/MacOS/Blender"
+    return "For details, start Blender from a terminal."
+
+
+class ShaderCompileError(RuntimeError):
+    pass
+
+
+def _flush_c_stdio():
+    try:
+        import ctypes
+        if sys.platform == "win32":
+            ctypes.CDLL("ucrtbase").fflush(None)
+        else:
+            ctypes.CDLL(None).fflush(None)
+    except Exception:                                    # noqa: BLE001 - best effort only
+        pass
+
+
+def _compile_log(ci) -> str:
+    """Blender prints a shader's compile log from C, not to Python. Compile the failing shader once more
+    with the process's stdout / stderr pointed at a temporary file and read the log back. Best effort:
+    returns "" if the platform keeps the output elsewhere."""
+    try:
+        sys.stdout.flush(); sys.stderr.flush(); _flush_c_stdio()
+        with tempfile.TemporaryFile() as tmp:
+            saved = os.dup(1), os.dup(2)
+            try:
+                os.dup2(tmp.fileno(), 1); os.dup2(tmp.fileno(), 2)
+                try:
+                    gpu.shader.create_from_info(ci)
+                except Exception:                        # noqa: BLE001 - the failure is the point
+                    pass
+                _flush_c_stdio()
+            finally:
+                os.dup2(saved[0], 1); os.dup2(saved[1], 2)
+                os.close(saved[0]); os.close(saved[1])
+            tmp.seek(0)
+            return tmp.read().decode("utf-8", "replace")
+    except Exception:                                    # noqa: BLE001
+        return ""
+
+
+def compile_shader(ci, files) -> gpu.types.GPUShader:
+    """create_from_info, but a failure names the shader files and, where it can be read, the first
+    compiler error (Blender's own message only says "see console")."""
+    try:
+        return gpu.shader.create_from_info(ci)
+    except Exception as e:
+        log = _compile_log(ci)
+        errors = [ln.strip(" |\t") for ln in log.splitlines() if re.search(r"\berror\s*:", ln, re.I)]
+        if log:
+            print(log, flush=True)
+        msg = f"{' + '.join(files)} failed to compile ({gpu.platform.backend_type_get()})"
+        if errors:
+            msg += ": " + errors[0][-200:]
+        raise ShaderCompileError(msg) from e
+
+
+def uses_lib(src: str) -> bool:
+    """Only shaders that call common_lib get it, so nothing in it can break the others."""
+    if not _LIB_FUNCS:
+        _LIB_FUNCS.extend(re.findall(r"^\w+\s+(\w+)\s*\(", glsl(_LIB), re.M))
+    return any(re.search(rf"\b{f}\s*\(", src) for f in _LIB_FUNCS)
+
+
+_LIB_FUNCS: list = []
 
 
 def make_shader(vert: str, frag: str, *, vertex_in=(), varyings=(), push=(), samplers=(), ubos=(), typedef="",
@@ -37,8 +115,9 @@ def make_shader(vert: str, frag: str, *, vertex_in=(), varyings=(), push=(), sam
     for i, (t, n) in enumerate(outputs):
         ci.fragment_out(i, t, n)
     ci.vertex_source(glsl(vert))
-    ci.fragment_source(glsl(_LIB) + "\n" + glsl(frag))
-    return gpu.shader.create_from_info(ci)
+    fs = glsl(frag)
+    ci.fragment_source(glsl(_LIB) + "\n" + fs if uses_lib(fs) else fs)
+    return compile_shader(ci, (vert, frag))
 
 
 def texture_2d(arr: np.ndarray, fmt: str = "RGBA32F") -> gpu.types.GPUTexture:
@@ -90,7 +169,7 @@ def layer_framebuffer(tex, layer: int) -> gpu.types.GPUFrameBuffer:
     return gpu.types.GPUFrameBuffer(color_slots={"texture": tex, "layer": layer})
 
 
-_ATTR_LEN = {"pos": 3, "nor": 3, "tan": 4, "uv": 2}
+_ATTR_LEN = {"pos": 3, "nor": 3, "tng": 4, "uv": 2}
 
 
 def part_batch(part, names) -> gpu.types.GPUBatch:

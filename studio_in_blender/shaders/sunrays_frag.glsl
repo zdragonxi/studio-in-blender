@@ -26,7 +26,7 @@ void main()
     cnt += texelFetch(source, ivec2(t * rays.size.xy), 0).r >= 0.999 ? 1.0 : 0.0;
   }
   cnt *= 12.0 / N;
-  vec3 ray = normalize(vec3(p.x * rays.tan.x, p.y * rays.tan.y, -1.0));
+  vec3 ray = normalize(vec3(p.x * rays.tanHalf.x, p.y * rays.tanHalf.y, -1.0));
   float g = rays.params.y;
   float den = clamp(1.0 + g * g - 2.0 * g * dot(ray, rays.sunView.xyz), 0.01, 1.0);
   float phase = (1.0 - g * g) * pow(den, -1.5);

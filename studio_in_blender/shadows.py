@@ -47,7 +47,7 @@ def _shaders():
         ci.uniform_buf(0, "CasterData", "caster"); ci.uniform_buf(1, "SurfaceObject", "obj")
         ci.fragment_out(0, "VEC4", "out_color")
         ci.vertex_source(gu.glsl("evsm_caster_vert.glsl")); ci.fragment_source(gu.glsl("evsm_caster_frag.glsl"))
-        _SH["caster"] = gpu.shader.create_from_info(ci)
+        _SH["caster"] = gu.compile_shader(ci, ("evsm_caster_vert.glsl", "evsm_caster_frag.glsl"))
         _SH["h"] = gu.make_shader("fullscreen_vert.glsl", "evsm_blur_h_frag.glsl", vertex_in=(("VEC2", "pos"),),
                                   varyings=(("VEC2", "ndc"),), samplers=(("FLOAT_2D", "depthMap"),),
                                   ubos=(("BlurData", "blur"),), typedef=BLUR_STRUCT, name="evsmh")

@@ -76,7 +76,7 @@ TO_RBX = np.array([[-1, 0, 0], [0, 0, 1], [0, 1, 0]], np.float64)
 def shader():
     if "surface" not in _SH:
         ci = gpu.types.GPUShaderCreateInfo()
-        for i, (t, n) in enumerate((("VEC3", "pos"), ("VEC3", "nor"), ("VEC4", "tan"), ("VEC2", "uv"))):
+        for i, (t, n) in enumerate((("VEC3", "pos"), ("VEC3", "nor"), ("VEC4", "tng"), ("VEC2", "uv"))):
             ci.vertex_in(i, t, n)
         iface = gpu.types.GPUStageInterfaceInfo("surface_iface")
         for t, n in (("VEC3", "v_pos"), ("VEC3", "v_nor"), ("VEC4", "v_tan"), ("VEC2", "v_uv")):
@@ -96,28 +96,9 @@ def shader():
             ci.sampler(slot, t, n); slot += 1
         ci.fragment_out(0, "VEC4", "out_color")
         ci.vertex_source(gu.glsl("surface_vert.glsl"))
-        ci.fragment_source(gu.glsl("common_lib.glsl") + gu.glsl("surface_features_lib.glsl") + gu.glsl("surface_frag.glsl"))
-        _SH["surface"] = gpu.shader.create_from_info(ci)
+        ci.fragment_source(gu.glsl("common_lib.glsl") + gu.glsl("surface_env_lib.glsl") + gu.glsl("surface_features_lib.glsl") + gu.glsl("surface_frag.glsl"))
+        _SH["surface"] = gu.compile_shader(ci, ("surface_vert.glsl", "surface_frag.glsl"))
     return _SH["surface"]
-
-
-def depth_shader():
-    """Depth (+ Roblox-space normal) only: shadow casters and the depth pre-pass."""
-    if "depth" not in _SH:
-        ci = gpu.types.GPUShaderCreateInfo()
-        for i, (t, n) in enumerate((("VEC3", "pos"), ("VEC3", "nor"))):
-            ci.vertex_in(i, t, n)
-        iface = gpu.types.GPUStageInterfaceInfo("depth_iface")
-        iface.smooth("VEC3", "v_nor"); iface.smooth("VEC3", "v_pos")
-        ci.vertex_out(iface)
-        ci.typedef_source("struct DepthPass { mat4 viewProj; vec4 params; };\nstruct SurfaceObject { mat4 model; mat4 normalMatrix; };\n")
-        ci.uniform_buf(0, "DepthPass", "dpass")
-        ci.uniform_buf(1, "SurfaceObject", "obj")
-        ci.fragment_out(0, "VEC4", "out_color")
-        ci.vertex_source(gu.glsl("depth_vert.glsl"))
-        ci.fragment_source(gu.glsl("depth_frag.glsl"))
-        _SH["depth"] = gpu.shader.create_from_info(ci)
-    return _SH["depth"]
 
 
 # ---------------------------------------------------------------------------------------------
@@ -184,7 +165,7 @@ def extract_mesh(me, tangents: bool = True) -> list[MeshPart]:
         else:
             sel = np.repeat(mi == m, 3)
             v, c = tv[sel], tl[sel]
-        part = MeshPart(int(m), {"pos": P3[v], "nor": N3[c], "tan": tan[c], "uv": uv[c]}, int(len(v) // 3))
+        part = MeshPart(int(m), {"pos": P3[v], "nor": N3[c], "tng": tan[c], "uv": uv[c]}, int(len(v) // 3))
         part.cache["tangents"] = tangents
         out.append(part)
     return out
@@ -376,7 +357,7 @@ def draw_parts(items, frame_u: np.ndarray, env, features: dict | None = None):
     feats = {"evsmTex": dummy(), "skyGridTex": dummy("3d"), "aoTex": dummy(), **(features or {})}
     for it in items:
         if it.batch is None:
-            it.batch = gu.part_batch(it.part, ("pos", "nor", "tan", "uv"))
+            it.batch = gu.part_batch(it.part, ("pos", "nor", "tng", "uv"))
         mi = it.material
         gpu.state.face_culling_set("NONE" if mi.double_sided else "BACK")
         blended = mi.alpha_mode == 1                     # Transparency: blended over what is drawn

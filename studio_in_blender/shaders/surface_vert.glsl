@@ -4,10 +4,10 @@ void main()
 {
   vec4 wb = obj.model * vec4(pos, 1.0);
   vec3 nb = normalize(mat3(obj.normalMatrix) * nor);
-  vec3 tb = mat3(obj.model) * tan.xyz;
+  vec3 tb = mat3(obj.model) * tng.xyz;
   v_pos = vec3(-wb.x, wb.z, wb.y);
   v_nor = vec3(-nb.x, nb.z, nb.y);
-  v_tan = vec4(-tb.x, tb.z, tb.y, tan.w);
+  v_tan = vec4(-tb.x, tb.z, tb.y, tng.w);
   v_uv = uv;
   gl_Position = frame.viewProj * wb;
 }

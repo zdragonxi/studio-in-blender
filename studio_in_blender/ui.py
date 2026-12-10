@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import bpy
 
-from . import props
+from . import frame, props
 from .engine import RobloxStudioEngine
 
 ENGINE = RobloxStudioEngine.bl_idname
@@ -54,6 +54,9 @@ class ROBLOX_PT_lighting(_EnginePanel, bpy.types.Panel):
             box = self.layout.box()
             box.label(text="Colour management is not Standard: colours will not match Studio", icon="ERROR")
             box.operator("roblox.fix_display")
+        off = frame.disabled_labels()
+        if off:
+            self.layout.label(text="Off on this GPU: " + ", ".join(off) + " (details in the system console)", icon="ERROR")
         for p in ("clock_time", "geographic_latitude", "brightness", "ambient", "outdoor_ambient", "color_shift_top",
                   "color_shift_bottom", "environment_diffuse_scale", "environment_specular_scale",
                   "exposure_compensation", "global_shadows", "shadow_softness"):
