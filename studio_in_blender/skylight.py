@@ -157,7 +157,7 @@ class SkylightGrid:
             return
         sky, lo, dims = res
         data = np.repeat(sky.reshape(-1, 1), 4, 1).astype(np.float32).ravel()
-        self.texture = gpu.types.GPUTexture(dims, format="RGBA16F", data=gpu.types.Buffer("FLOAT", data.size, data.tolist()))
+        self.texture = gpu.types.GPUTexture(dims, format="RGBA16F", data=gpu.types.Buffer("FLOAT", data.size, data))
         self.origin, self.dims = lo, dims
 
     def update(self, items, key=None) -> bool:

@@ -45,7 +45,7 @@ def texture_2d(arr: np.ndarray, fmt: str = "RGBA32F") -> gpu.types.GPUTexture:
     """(h, w, 4) float array, row 0 = first texel row (v = 0)."""
     h, w = arr.shape[:2]
     a = np.ascontiguousarray(arr, np.float32).ravel()
-    return gpu.types.GPUTexture((w, h), format=fmt, data=gpu.types.Buffer("FLOAT", a.size, a.tolist()))
+    return gpu.types.GPUTexture((w, h), format=fmt, data=gpu.types.Buffer("FLOAT", a.size, a))   # numpy: no list copy
 
 
 def read(tex: gpu.types.GPUTexture) -> np.ndarray:
@@ -70,6 +70,24 @@ def batch(shader, attrs: dict, indices=None) -> gpu.types.GPUBatch:
         return gpu.types.GPUBatch(type="TRIS", buf=vbo)
     ibo = gpu.types.GPUIndexBuf(type="TRIS", seq=np.asarray(indices, np.int32).reshape(-1, 3).tolist())
     return gpu.types.GPUBatch(type="TRIS", buf=vbo, elem=ibo)
+
+
+_LAYER_SWAPPED: list = []     # [bool] once known: does this Blender read the slot dict's texture / layer swapped?
+
+
+def layer_framebuffer(tex, layer: int) -> gpu.types.GPUFrameBuffer:
+    """A framebuffer on one layer (cube face) of `tex`. Blender 4.4 reads the slot dict's "texture" and "layer"
+    values swapped (4.3 and 5.x read them as documented), so try the documented form once and remember."""
+    if not _LAYER_SWAPPED:
+        try:
+            fb = gpu.types.GPUFrameBuffer(color_slots={"texture": tex, "layer": layer})
+            _LAYER_SWAPPED.append(False)
+            return fb
+        except (TypeError, ValueError):
+            _LAYER_SWAPPED.append(True)
+    if _LAYER_SWAPPED[0]:
+        return gpu.types.GPUFrameBuffer(color_slots={"texture": layer, "layer": tex})
+    return gpu.types.GPUFrameBuffer(color_slots={"texture": tex, "layer": layer})
 
 
 _ATTR_LEN = {"pos": 3, "nor": 3, "tan": 4, "uv": 2}

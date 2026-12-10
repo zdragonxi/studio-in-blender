@@ -70,7 +70,7 @@ def _copy_shader():
 
 
 def _face_target(cube, f, size, fn):
-    fb = gpu.types.GPUFrameBuffer(color_slots={"texture": cube, "layer": f})
+    fb = gu.layer_framebuffer(cube, f)
     vp = gpu.state.viewport_get()
     with fb.bind():
         gpu.state.viewport_set(0, 0, size, size)

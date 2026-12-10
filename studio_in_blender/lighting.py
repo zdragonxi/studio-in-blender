@@ -95,13 +95,22 @@ def _sky_cube(clock: float) -> np.ndarray:
 _SKY_FACES: dict = {}
 
 
+def default_sky_irradiance(sa, faces):
+    """The default sky's irradiance. It only depends on the sky images, so the release build stores it
+    (sky/irradiance.npy, the same numbers); computing it here took most of the first frame (~0.9 s)."""
+    try:
+        return np.load(assets.data("sky/irradiance.npy"))
+    except FileNotFoundError:
+        return sa.sky_irradiance(faces)
+
+
 def _sky_constants(atmosphere, L, sky):
     """studio_atmosphere.advsky_constants with the default sky's faces and their irradiance
     computed once (they do not change with the lighting)."""
     sa = assets.mod("studio_atmosphere")
     if "faces" not in _SKY_FACES:
         _SKY_FACES["faces"] = sa.load_default_faces()
-        _SKY_FACES["irr"] = sa.sky_irradiance(_SKY_FACES["faces"])
+        _SKY_FACES["irr"] = default_sky_irradiance(sa, _SKY_FACES["faces"])
     orig = sa.sky_irradiance
     sa.sky_irradiance = lambda faces: _SKY_FACES["irr"] if faces is _SKY_FACES["faces"] else orig(faces)
     try:

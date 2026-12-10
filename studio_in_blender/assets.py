@@ -25,6 +25,7 @@ DATA = {
     "indoor_env.json": "calibration/indoor_env/indoor_env.json",
     "shadow_blur_tables.json": "rendering-audit/shadow-blur-tables.json",
     "presets/default_place.json": "calibration/presets/default_place.json",
+    "sky/irradiance.npy": "calibration/sky_6444884337/irradiance.npy",   # written by the release build
 }
 MATH_MODULES = ("studio_atmosphere", "studio_env", "sky_cube", "image_io", "studio_voxelizer", "skylight_model")
 

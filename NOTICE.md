@@ -9,6 +9,7 @@ The extension can only match Studio if it uses the same inputs as Studio, so it 
 | File (in `studio_in_blender/`) | What it is |
 |---|---|
 | `calibration/sky_6444884337/{side,up,dn}.png` | Faces of the default new place's skybox |
+| `calibration/sky_6444884337/irradiance.npy` | Sky irradiance computed from those faces |
 | `calibration/studio_sky/{sun,moon}.jpg` | Studio's sun and moon billboard textures |
 | `calibration/brdfLUT_rg16f.npy` | Studio's precomputed BRDF table, decoded |
 | `calibration/indoor_env/indoor_cube_mips.npz` | Studio's static indoor reflection environment, level 0 |
