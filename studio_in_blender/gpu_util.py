@@ -1,0 +1,139 @@
+"""GPU helpers shared by the passes (Blender 4.3 `gpu` module)."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import gpu
+import numpy as np
+
+SHADER_DIR = Path(__file__).resolve().parent / "shaders"
+_LIB = "common_lib.glsl"
+
+
+def glsl(name: str) -> str:
+    return (SHADER_DIR / name).read_text(encoding="utf-8")
+
+
+def make_shader(vert: str, frag: str, *, vertex_in=(), varyings=(), push=(), samplers=(), ubos=(), typedef="",
+                outputs=(("VEC4", "out_color"),), name="studio"):
+    """vert/frag: file names in shaders/. ubos: (struct name, instance name). UBO instance names
+    become macros in Blender's GLSL, so they must not be swizzle letters or other common words."""
+    ci = gpu.types.GPUShaderCreateInfo()
+    for i, (t, n) in enumerate(vertex_in):
+        ci.vertex_in(i, t, n)
+    if varyings:
+        iface = gpu.types.GPUStageInterfaceInfo(f"{name}_iface")
+        for t, n in varyings:
+            iface.smooth(t, n)
+        ci.vertex_out(iface)
+    for pc in push:
+        ci.push_constant(*pc)
+    if typedef:
+        ci.typedef_source(typedef)
+    for slot, (struct, inst) in enumerate(ubos):
+        ci.uniform_buf(slot, struct, inst)
+    for slot, (t, n) in enumerate(samplers):
+        ci.sampler(slot, t, n)
+    for i, (t, n) in enumerate(outputs):
+        ci.fragment_out(i, t, n)
+    ci.vertex_source(glsl(vert))
+    ci.fragment_source(glsl(_LIB) + "\n" + glsl(frag))
+    return gpu.shader.create_from_info(ci)
+
+
+def texture_2d(arr: np.ndarray, fmt: str = "RGBA32F") -> gpu.types.GPUTexture:
+    """(h, w, 4) float array, row 0 = first texel row (v = 0)."""
+    h, w = arr.shape[:2]
+    a = np.ascontiguousarray(arr, np.float32).ravel()
+    return gpu.types.GPUTexture((w, h), format=fmt, data=gpu.types.Buffer("FLOAT", a.size, a.tolist()))
+
+
+def read(tex: gpu.types.GPUTexture) -> np.ndarray:
+    a = np.array(tex.read().to_list(), np.float32).reshape(tex.height, tex.width, -1)
+    if a.shape[-1] < 4:                                  # e.g. R11G11B10 reads back as 3 channels
+        a = np.concatenate([a, np.ones(a.shape[:2] + (4 - a.shape[-1],), np.float32)], -1)
+    return a
+
+
+def batch(shader, attrs: dict, indices=None) -> gpu.types.GPUBatch:
+    n = len(next(iter(attrs.values())))
+    vbo = gpu.types.GPUVertBuf(shader.format_calc(), n)
+    for k, v in attrs.items():
+        vbo.attr_fill(k, np.ascontiguousarray(v, np.float32))
+    if indices is None:
+        return gpu.types.GPUBatch(type="TRIS", buf=vbo)
+    ibo = gpu.types.GPUIndexBuf(type="TRIS", seq=np.asarray(indices, np.int32).reshape(-1, 3).tolist())
+    return gpu.types.GPUBatch(type="TRIS", buf=vbo, elem=ibo)
+
+
+_ATTR_LEN = {"pos": 3, "nor": 3, "tan": 4, "uv": 2}
+
+
+def part_batch(part, names) -> gpu.types.GPUBatch:
+    """A batch over a MeshPart's per-corner attributes `names`, each uploaded once and shared by every
+    batch of the part (surface, depth pre-pass, shadow casters), cached in part.cache."""
+    key = "batch:" + ",".join(names)
+    b = part.cache.get(key)
+    if b is not None:
+        return b
+    vbos = []
+    for n in names:
+        vbo = part.cache.get("vbo:" + n)
+        if vbo is None:
+            fmt = gpu.types.GPUVertFormat()
+            fmt.attr_add(id=n, comp_type="F32", len=_ATTR_LEN[n], fetch_mode="FLOAT")
+            data = np.ascontiguousarray(part.attrs[n], np.float32)
+            vbo = gpu.types.GPUVertBuf(fmt, len(data))
+            vbo.attr_fill(n, data)
+            part.cache["vbo:" + n] = vbo
+        vbos.append(vbo)
+    b = gpu.types.GPUBatch(type="TRIS", buf=vbos[0])
+    for vbo in vbos[1:]:
+        b.vertbuf_add(vbo)
+    part.cache[key] = b
+    return b
+
+
+FULLSCREEN = np.array([[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]], np.float32)
+
+
+class Draw:
+    """Binds UBOs and samplers and keeps every GPU object alive until the draw has been issued.
+    (A GPUUniformBuf freed before the draw is read as zeros, silently.)"""
+
+    def __init__(self, shader):
+        self.shader = shader
+        self._keep = []
+
+    def ubo(self, inst: str, data: np.ndarray):
+        buf = gpu.types.GPUUniformBuf(np.ascontiguousarray(data, np.float32).tobytes())
+        self._keep.append(buf)
+        self.shader.uniform_block(inst, buf)
+        return self
+
+    def sampler(self, name: str, tex):
+        self._keep.append(tex)
+        self.shader.uniform_sampler(name, tex)
+        return self
+
+    def run(self, b: gpu.types.GPUBatch):
+        self._keep.append(b)
+        b.draw(self.shader)
+        return self
+
+
+def offscreen_draw(size, fn, target=None, clear=(0.0, 0.0, 0.0, 0.0), fmt="RGBA32F"):
+    """Run fn() with a framebuffer of `size` (w, h) bound; returns the colour texture."""
+    w, h = size
+    tgt = target or gpu.types.GPUTexture((w, h), format=fmt)
+    fb = gpu.types.GPUFrameBuffer(color_slots=tgt)
+    vp = gpu.state.viewport_get()
+    with fb.bind():
+        if clear is not None:
+            fb.clear(color=clear)
+        gpu.state.viewport_set(0, 0, w, h)
+        gpu.state.depth_test_set("NONE")
+        fn()
+        gpu.state.blend_set("NONE")
+    gpu.state.viewport_set(*vp)
+    return tgt

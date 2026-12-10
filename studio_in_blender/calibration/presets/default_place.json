@@ -1,0 +1,5 @@
+{"name": "Default new place (Baseplate template, 2026)", "ClockTime": 14.5, "GeographicLatitude": 0.0, "Brightness": 3.0,
+ "Ambient": [70, 70, 70], "OutdoorAmbient": [70, 70, 70], "ColorShift_Top": [0, 0, 0], "ColorShift_Bottom": [0, 0, 0],
+ "EnvironmentDiffuseScale": 1.0, "EnvironmentSpecularScale": 1.0, "ExposureCompensation": 0.0, "ShadowSoftness": 0.2,
+ "LightingStyle": "Soft", "Atmosphere": {"Density": 0.3, "Offset": 0.25, "Color": [199, 199, 199], "Decay": [106, 112, 125], "Glare": 0, "Haze": 0},
+ "Bloom": {"Enabled": true, "Intensity": 1, "Size": 24, "Threshold": 2}, "SunRays": {"Enabled": true, "Intensity": 0.01, "Spread": 0.1}}

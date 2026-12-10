@@ -1,0 +1,18 @@
+schema_version = "1.0.0"
+
+id = "studio_in_blender"
+version = "1.0.0"
+name = "Studio in Blender"
+tagline = "Roblox Studio's default-place rendering in the 3D viewport"
+maintainer = "DragonX"
+type = "add-on"
+website = "https://github.com/zdragonxi/studio-in-blender"
+tags = ["Render", "3D View"]
+
+blender_version_min = "4.3.0"
+
+license = ["SPDX:MIT"]
+copyright = ["2026 studio-in-blender contributors"]
+
+[build]
+paths_exclude_pattern = ["__pycache__/", "/.git/", "*.pyc"]
