@@ -77,17 +77,17 @@ class _Components:
         return np.minimum.reduceat(t.min(1), self.starts), np.maximum.reduceat(t.max(1), self.starts)
 
 
-_COMPONENTS: dict = {}       # tuple of MeshPart ids of one object -> _Components (kept for current objects)
+_COMPONENTS: dict = {}       # tuple of MeshPart uids of one object -> _Components (kept for current objects)
 
 
 def snapshot(items) -> list:
-    """What a bake needs, taken on the main thread: per object (key, part ids, [(local pos, matrix)])."""
+    """What a bake needs, taken on the main thread: per object [(part uid, local pos, matrix)]."""
     objs = {}
     for it in items:
         if it.material.surface_mode != 0:                 # SpecialMesh / TextureId: not voxelized
             continue
         e = objs.setdefault(it.key or id(it), [])
-        e.append((id(it.part), it.part.attrs["pos"], np.array(it.matrix, np.float64)))
+        e.append((it.part.uid, it.part.attrs["pos"], np.array(it.matrix, np.float64)))
     return list(objs.values())
 
 
@@ -103,7 +103,10 @@ def bake(items_or_snapshot):
     world, keep = [], {}
     for parts in snap:
         key = tuple(pid for pid, _, _ in parts)
-        comp = _COMPONENTS.get(key) or _Components(np.concatenate([pos for _, pos, _ in parts]))
+        ntri = sum(len(pos) for _, pos, _ in parts) // 3
+        comp = _COMPONENTS.get(key)
+        if comp is None or len(comp.order) != ntri:      # keys are session-unique part uids; size check as a guard
+            comp = _Components(np.concatenate([pos for _, pos, _ in parts]))
         keep[key] = comp
         tris = []
         for _, pos, M in parts:
@@ -135,7 +138,7 @@ def geometry_key(items) -> str:
         if it.material.surface_mode == 0:
             h.update(np.asarray(it.matrix, np.float32).tobytes())
             h.update(str(it.key).encode())
-            h.update(np.int64(id(it.part)).tobytes())
+            h.update(np.int64(it.part.uid).tobytes())
             h.update(np.float32(it.part.tris).tobytes())
     return h.hexdigest()
 
@@ -149,6 +152,18 @@ class SkylightGrid:
         self._thread = None
         self._result = None
         self._running_key = None
+        self.failed_key = None                            # geometry whose bake failed: not retried until it changes
+        self._reported = set()
+
+    def _failed(self, key, e, tb=""):
+        """A failed bake never breaks a frame: keep the last good grid, say so once, wait for new geometry."""
+        self.failed_key = key
+        msg = f"Roblox Studio: voxel skylight bake failed, keeping the last one: {type(e).__name__}: {e}"
+        if msg not in self._reported:
+            self._reported.add(msg)
+            print(msg, flush=True)
+            if tb:
+                print(tb, flush=True)
 
     def _upload(self, key, res):
         self.key = key
@@ -163,9 +178,16 @@ class SkylightGrid:
     def update(self, items, key=None) -> bool:
         """Bake now (blocking) if the geometry changed."""
         key = key or geometry_key(items)
-        if key == self.key:
+        if key in (self.key, self.failed_key):
             return False
-        self._upload(key, bake(items))
+        try:
+            res = bake(items)
+        except Exception as e:                            # noqa: BLE001
+            import traceback
+            self._failed(key, e, traceback.format_exc())
+            return False
+        self._upload(key, res)
+        self.failed_key = None
         return True
 
     # --- background baking for the viewport ---------------------------------------------------------
@@ -176,7 +198,7 @@ class SkylightGrid:
     def start(self, items, key):
         """Bake in a background thread (numpy work; no bpy / gpu calls off the main thread)."""
         import threading
-        if key in (self.key, self._running_key) or self.busy:
+        if key in (self.key, self._running_key, self.failed_key) or self.busy:
             return
         snap = snapshot(items)
         self._running_key = key
@@ -185,7 +207,8 @@ class SkylightGrid:
             try:
                 self._result = (key, bake(snap))
             except Exception as e:                        # reported by poll() on the main thread
-                self._result = (key, e)
+                import traceback
+                self._result = (key, (e, traceback.format_exc()))
         self._thread = threading.Thread(target=run, name="studio_skylight_bake", daemon=True)
         self._thread.start()
 
@@ -195,9 +218,11 @@ class SkylightGrid:
             return False
         key, res = self._result
         self._result, self._running_key, self._thread = None, None, None
-        if isinstance(res, Exception):
-            raise res
+        if isinstance(res, tuple) and len(res) == 2 and isinstance(res[0], Exception):
+            self._failed(key, *res)
+            return False
         self._upload(key, res)
+        self.failed_key = None
         return True
 
     def frame_extra(self) -> dict:

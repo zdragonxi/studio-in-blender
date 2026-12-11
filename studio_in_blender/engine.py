@@ -197,7 +197,7 @@ class RobloxStudioEngine(bpy.types.RenderEngine):
         now = time.monotonic()
         if key != self._sky_key:
             self._sky_key, self._sky_changed = key, now
-        if key == grid.key:
+        if key in (grid.key, grid.failed_key):          # baked, or failed for this geometry (kept the last bake)
             return
         wait = SKYLIGHT_SETTLE - (now - self._sky_changed)
         if wait <= 0.0:

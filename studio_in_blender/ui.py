@@ -56,7 +56,7 @@ class ROBLOX_PT_lighting(_EnginePanel, bpy.types.Panel):
             box.operator("roblox.fix_display")
         off = frame.disabled_labels()
         if off:
-            self.layout.label(text="Off on this GPU: " + ", ".join(off) + " (details in the system console)", icon="ERROR")
+            self.layout.label(text="Turned off after an error: " + ", ".join(off) + " (details in the system console)", icon="ERROR")
         for p in ("clock_time", "geographic_latitude", "brightness", "ambient", "outdoor_ambient", "color_shift_top",
                   "color_shift_bottom", "environment_diffuse_scale", "environment_specular_scale",
                   "exposure_compensation", "global_shadows", "shadow_softness"):

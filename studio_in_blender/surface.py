@@ -8,6 +8,7 @@ AlphaMode, colours, emissive) come from the material's Roblox settings when pres
 """
 from __future__ import annotations
 
+import itertools
 from dataclasses import dataclass, field
 
 import gpu
@@ -104,12 +105,16 @@ def shader():
 # ---------------------------------------------------------------------------------------------
 # Meshes
 # ---------------------------------------------------------------------------------------------
+_PART_UIDS = itertools.count(1)
+
+
 @dataclass
 class MeshPart:
     material_index: int
-    attrs: dict                       # pos, nor, tan, uv (per corner)
+    attrs: dict                       # pos, nor, tng, uv (per corner)
     tris: int
     cache: dict = field(default_factory=dict)      # GPU batches per shader, shared by instances
+    uid: int = field(default_factory=lambda: next(_PART_UIDS))   # unique for the session (id() is reused)
 
 
 def extract_mesh(me, tangents: bool = True) -> list[MeshPart]:

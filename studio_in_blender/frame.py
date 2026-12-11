@@ -13,7 +13,7 @@ import numpy as np
 from . import ao, assets, env, gpu_util as gu, image_process, lighting, post, shadows, skylight, sky, surface
 
 TO_RBX = surface.TO_RBX
-# Optional passes that failed on this GPU (e.g. a shader its graphics backend can't compile): each is
+# Optional passes that failed (e.g. a shader this GPU's graphics backend can't compile): each is
 # turned off for the rest of the session and named in the Roblox Lighting panel; the frame still draws.
 LABELS = {"shadows": "Shadows", "skylight": "Voxel skylight", "hbao": "Ambient occlusion", "bloom": "Bloom",
           "sunrays": "Sun rays"}
@@ -48,7 +48,7 @@ def optional_pass(name, fn):
         return fn()
     except Exception as e:                               # noqa: BLE001 - any failure: drop the feature, keep the frame
         DISABLED[name] = f"{type(e).__name__}: {e}"
-        print(f"Roblox Studio: {LABELS[name]} turned off - this GPU could not run it: {type(e).__name__}: {e}")
+        print(f"Roblox Studio: {LABELS[name]} turned off after an error: {type(e).__name__}: {e}")
         traceback.print_exc()
         gpu.state.viewport_set(*vp)
         gpu.state.depth_test_set("NONE"); gpu.state.depth_mask_set(False)
