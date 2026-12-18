@@ -216,7 +216,7 @@ class MaterialInputs:
     emissive_image: object = None
     # Roblox settings
     surface_mode: int = 0          # 0 SurfaceAppearance (MeshPart), 1 Part / SpecialMesh TextureId
-    alpha_mode: int = 0            # 0 Overlay, 1 Transparency, 2 TintMask, 3 AlphaTest
+    alpha_mode: int = 0            # 0 Overlay, 1 Transparency, 2 TintMask, 3 cut-out, 4 Opaque
     surface_color: tuple = (1.0, 1.0, 1.0)          # SurfaceAppearance.Color (0..1)
     part_color: tuple = (163 / 255, 162 / 255, 165 / 255)
     emissive_tint: tuple = (1.0, 1.0, 1.0)
@@ -224,6 +224,9 @@ class MaterialInputs:
     plastic_roughness: float = 0.6
     double_sided: bool = False
     extra: dict = field(default_factory=dict)
+
+
+ALPHA_MODES = {"OVERLAY": 0, "TRANSPARENCY": 1, "TINTMASK": 2, "ALPHATEST": 3, "OPAQUE": 4}
 
 
 def _image_into(socket):
@@ -247,7 +250,7 @@ def read_material(mat) -> MaterialInputs:
     rs = getattr(mat, "roblox", None)
     if rs is not None:
         mi.surface_mode = int(rs.surface_mode == "TEXTUREID")
-        mi.alpha_mode = ("OVERLAY", "TRANSPARENCY", "TINTMASK", "ALPHATEST").index(rs.alpha_mode)
+        mi.alpha_mode = ALPHA_MODES[rs.alpha_mode]
         mi.surface_color = tuple(rs.surface_color)
         mi.part_color = tuple(rs.part_color)
         mi.emissive_tint = tuple(rs.emissive_tint)
@@ -285,6 +288,31 @@ def read_material(mat) -> MaterialInputs:
         if rs is None:
             mi.emissive_strength = float(p.inputs["Emission Strength"].default_value)
     return mi
+
+
+# Cut-outs: the cut-out option writes no depth where its alpha is under 0.5; as in Studio, Transparency and
+# cut-out texels under 0.252 alpha cast no sun shadow. Overlay, TintMask and Opaque stay solid.
+CUT_DEPTH = 0.5
+CUT_SHADOW = 0.252
+CUTOUT_MODES = (3,)                # the cut-out option: drawn opaque, alpha-tested in every pass
+SHADOW_CUT_MODES = (1, 3)          # Transparency, cut-out
+
+
+def _texture_alpha(mi: MaterialInputs) -> bool:
+    return bool(mi.alpha_from_base and mi.base_image is not None)
+
+
+def blended(mi: MaterialInputs) -> bool:
+    """Transparency with an alpha below 1: drawn after the opaque surfaces, back to front, writing no depth."""
+    return mi.alpha_mode == 1 and (_texture_alpha(mi) or mi.base_color[3] < 1.0)
+
+
+def depth_cutoff(mi: MaterialInputs) -> float:
+    return CUT_DEPTH if mi.alpha_mode in CUTOUT_MODES and _texture_alpha(mi) else 0.0
+
+
+def shadow_cutoff(mi: MaterialInputs) -> float:
+    return CUT_SHADOW if mi.alpha_mode in SHADOW_CUT_MODES and _texture_alpha(mi) else 0.0
 
 
 def material_ubo(mi: MaterialInputs) -> np.ndarray:
@@ -360,13 +388,19 @@ def draw_parts(items, frame_u: np.ndarray, env, features: dict | None = None):
     """items: SceneItem list (batches are built on first use and cached on the item)."""
     sh = shader()
     feats = {"evsmTex": dummy(), "skyGridTex": dummy("3d"), "aoTex": dummy(), **(features or {})}
+    # opaque first (in order), then blended surfaces back to front from the camera
+    cam = frame_u[F["cameraPos"], :3].astype(np.float64)
+    see_through = [it for it in items if blended(it.material)]
+    if see_through:
+        far = lambda it: -float(np.linalg.norm(TO_RBX @ np.asarray(it.matrix, np.float64)[:3, 3] - cam))  # noqa: E731
+        items = [it for it in items if not blended(it.material)] + sorted(see_through, key=far)
     for it in items:
         if it.batch is None:
             it.batch = gu.part_batch(it.part, ("pos", "nor", "tng", "uv"))
         mi = it.material
         gpu.state.face_culling_set("NONE" if mi.double_sided else "BACK")
-        blended = mi.alpha_mode == 1                     # Transparency: blended over what is drawn
-        if blended:
+        is_blended = mi.alpha_mode == 1                  # Transparency: blended over what is drawn
+        if is_blended:
             gpu.state.blend_set("ALPHA")                # (depth writes are already off: depth comes from the pre-pass)
         sh.bind()
         dr = gu.Draw(sh).ubo("frame", frame_u).ubo("obj", it.object_ubo).ubo("mat", material_ubo(mi))
@@ -377,6 +411,6 @@ def draw_parts(items, frame_u: np.ndarray, env, features: dict | None = None):
         for k, t in feats.items():
             dr.sampler(k, t)
         dr.run(it.batch)
-        if blended:
+        if is_blended:
             gpu.state.blend_set("NONE")
     gpu.state.face_culling_set("NONE")

@@ -4,7 +4,7 @@ from __future__ import annotations
 import gpu
 import numpy as np
 
-from . import gpu_util as gu
+from . import gpu_util as gu, surface
 
 AO_STRUCT = "struct AoData { vec4 cameraPos; vec4 params; };\n"
 DEPTH_STRUCT = ("struct DepthPass { mat4 viewProj; vec4 params; };\n"
@@ -24,6 +24,23 @@ def _shaders():
         ci.vertex_source(gu.glsl("depth_vert.glsl")); ci.fragment_source(gu.glsl("depth_frag.glsl"))
         _SH["pre"] = gu.compile_shader(ci, ("depth_vert.glsl", "depth_frag.glsl"))
     return _SH
+
+
+def _cut_shader():
+    """The pre-pass for cut-out materials (kept apart so opaque geometry runs the unchanged shader)."""
+    if "pre_cut" not in _SH:
+        ci = gpu.types.GPUShaderCreateInfo()
+        ci.vertex_in(0, "VEC3", "pos"); ci.vertex_in(1, "VEC3", "nor"); ci.vertex_in(2, "VEC2", "uv")
+        iface = gpu.types.GPUStageInterfaceInfo("pre_cut_iface")
+        iface.smooth("VEC3", "v_nor"); iface.smooth("VEC3", "v_pos"); iface.smooth("VEC2", "v_uv")
+        ci.vertex_out(iface)
+        ci.typedef_source(DEPTH_STRUCT)
+        ci.uniform_buf(0, "DepthPass", "dpass"); ci.uniform_buf(1, "SurfaceObject", "obj")
+        ci.sampler(0, "FLOAT_2D", "baseTex")
+        ci.fragment_out(0, "VEC4", "out_position"); ci.fragment_out(1, "VEC4", "out_normal")
+        ci.vertex_source(gu.glsl("depth_cut_vert.glsl")); ci.fragment_source(gu.glsl("depth_cut_frag.glsl"))
+        _SH["pre_cut"] = gu.compile_shader(ci, ("depth_cut_vert.glsl", "depth_cut_frag.glsl"))
+    return _SH["pre_cut"]
 
 
 def _hbao_shaders():
@@ -67,9 +84,20 @@ class AmbientOcclusion:
             gpu.state.depth_test_set("LESS_EQUAL")
             gpu.state.depth_mask_set(True)
             for it in items:
+                if surface.blended(it.material):              # blended surfaces write no depth
+                    continue
+                gpu.state.face_culling_set("NONE" if it.material.double_sided else "BACK")
+                cut = surface.depth_cutoff(it.material)
+                if cut > 0.0:
+                    sc = _cut_shader()
+                    dc = dp.copy(); dc[4, 0] = cut
+                    sc.bind()
+                    gu.Draw(sc).ubo("dpass", dc).ubo("obj", it.object_ubo) \
+                        .sampler("baseTex", surface.image_texture(it.material.base_image)) \
+                        .run(gu.part_batch(it.part, ("pos", "nor", "uv")))
+                    continue
                 if it.pre_batch is None:
                     it.pre_batch = gu.part_batch(it.part, ("pos", "nor"))
-                gpu.state.face_culling_set("NONE" if it.material.double_sided else "BACK")
                 sh.bind()
                 gu.Draw(sh).ubo("dpass", dp).ubo("obj", it.object_ubo).run(it.pre_batch)
             gpu.state.face_culling_set("NONE")

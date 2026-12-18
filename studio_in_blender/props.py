@@ -74,9 +74,15 @@ class RobloxMaterialSettings(bpy.types.PropertyGroup):
                                                                      "RoughnessMap)"),
                ("TEXTUREID", "Part / SpecialMesh + TextureId", "Colour texture only, Plastic material")),
         default="SURFACEAPPEARANCE")
+    # Fixed numbers: a .blend stores the number, so ALPHATEST keeps 3 from before Opaque was added
     alpha_mode: EnumProperty(name="AlphaMode",
-                             items=(("OVERLAY", "Overlay", ""), ("TRANSPARENCY", "Transparency", ""),
-                                    ("TINTMASK", "TintMask", ""), ("ALPHATEST", "AlphaTest", "")), default="OVERLAY")
+                             items=(("OVERLAY", "Overlay", "The texture's alpha blends it over Part Color", 0),
+                                    ("TRANSPARENCY", "Transparency", "The texture's alpha makes the part see-through", 1),
+                                    ("TINTMASK", "TintMask", "The texture's alpha masks where Color tints it", 2),
+                                    ("OPAQUE", "Opaque", "The texture's alpha is ignored", 4),
+                                    ("ALPHATEST", "Cut-out (not in Roblox)",
+                                     "Hard cut at alpha 0.5 in every pass. Roblox Studio has no such AlphaMode", 3)),
+                             default="OVERLAY")
     surface_color: FloatVectorProperty(name="Color", subtype="COLOR_GAMMA", size=3, min=0.0, max=1.0,
                                        default=(1.0, 1.0, 1.0), description="SurfaceAppearance.Color")
     part_color: FloatVectorProperty(name="Part Color", subtype="COLOR_GAMMA", size=3, min=0.0, max=1.0,

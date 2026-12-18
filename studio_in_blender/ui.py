@@ -123,6 +123,15 @@ class ROBLOX_PT_scene(_EnginePanel, bpy.types.Panel):
         col.label(text="1 Blender unit = 1 stud; Blender front (-Y) = Studio front", icon="INFO")
 
 
+def _alpha_wired(mat) -> bool:
+    """The material's Alpha comes from its base colour texture."""
+    try:
+        from .surface import read_material
+        return read_material(mat).alpha_from_base
+    except Exception:                                    # noqa: BLE001 - a hint must never break the panel
+        return False
+
+
 class ROBLOX_PT_material(_EnginePanel, bpy.types.Panel):
     bl_label = "Roblox Surface"
     bl_context = "material"
@@ -139,6 +148,9 @@ class ROBLOX_PT_material(_EnginePanel, bpy.types.Panel):
         if r.surface_mode == "SURFACEAPPEARANCE":
             for p in ("alpha_mode", "surface_color", "part_color", "emissive_tint", "emissive_strength"):
                 col.prop(r, p)
+                if p == "alpha_mode" and r.alpha_mode == "OVERLAY" and _alpha_wired(context.material):
+                    col.label(text="Overlay fills see-through areas with Part Color. Use Transparency to see through.",
+                              icon="INFO")
         else:
             col.prop(r, "plastic_roughness")
         col.prop(r, "double_sided")

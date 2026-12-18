@@ -63,9 +63,9 @@ void main()
   else if (alpha_mode == 2) {
     col = mix(texel, tinted, alpha);                       /* TintMask */
   }
-  else if (alpha < 0.5) {
-    discard;                                               /* AlphaTest */
-  }
+  else if (alpha_mode == 3 && alpha < 0.5) {
+    discard;                                               /* cut-out (not a Roblox mode) */
+  }                                                        /* 4 Opaque: alpha ignored */
   vec3 albedo = col * col;
 
   float rough_map = mat.hasMaps.y > 0.5 ? texture(roughTex, v_uv).r : mat.params.x;

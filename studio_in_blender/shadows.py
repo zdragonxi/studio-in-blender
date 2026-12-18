@@ -18,7 +18,7 @@ import math
 import gpu
 import numpy as np
 
-from . import assets, gpu_util as gu
+from . import assets, gpu_util as gu, surface
 
 SPLITS = (1e-5, 20.0, 45.0, 140.0, 600.0)
 SIZES = (384, 768, 1024, 2048)
@@ -48,6 +48,16 @@ def _shaders():
         ci.fragment_out(0, "VEC4", "out_color")
         ci.vertex_source(gu.glsl("evsm_caster_vert.glsl")); ci.fragment_source(gu.glsl("evsm_caster_frag.glsl"))
         _SH["caster"] = gu.compile_shader(ci, ("evsm_caster_vert.glsl", "evsm_caster_frag.glsl"))
+        ci = gpu.types.GPUShaderCreateInfo()
+        ci.vertex_in(0, "VEC3", "pos"); ci.vertex_in(1, "VEC2", "uv")
+        iface = gpu.types.GPUStageInterfaceInfo("caster_cut_iface"); iface.smooth("FLOAT", "depth01"); iface.smooth("VEC2", "v_uv")
+        ci.vertex_out(iface)
+        ci.typedef_source(CASTER_STRUCT)
+        ci.uniform_buf(0, "CasterData", "caster"); ci.uniform_buf(1, "SurfaceObject", "obj")
+        ci.sampler(0, "FLOAT_2D", "baseTex")
+        ci.fragment_out(0, "VEC4", "out_color")
+        ci.vertex_source(gu.glsl("evsm_caster_cut_vert.glsl")); ci.fragment_source(gu.glsl("evsm_caster_cut_frag.glsl"))
+        _SH["caster_cut"] = gu.compile_shader(ci, ("evsm_caster_cut_vert.glsl", "evsm_caster_cut_frag.glsl"))
         _SH["h"] = gu.make_shader("fullscreen_vert.glsl", "evsm_blur_h_frag.glsl", vertex_in=(("VEC2", "pos"),),
                                   varyings=(("VEC2", "ndc"),), samplers=(("FLOAT_2D", "depthMap"),),
                                   ubos=(("BlurData", "blur"),), typedef=BLUR_STRUCT, name="evsmh")
@@ -122,6 +132,14 @@ class ShadowMaps:
                 cs = sh["caster"]
                 for it in items:
                     if not it.cast_shadow:
+                        continue
+                    cut = surface.shadow_cutoff(it.material)
+                    if cut > 0.0:                         # alpha cut-out: as in Studio, see-through texels cast no shadow
+                        cc = cdata.copy(); cc[3, 3] = cut
+                        sh["caster_cut"].bind()
+                        gu.Draw(sh["caster_cut"]).ubo("caster", cc).ubo("obj", it.object_ubo) \
+                            .sampler("baseTex", surface.image_texture(it.material.base_image)) \
+                            .run(gu.part_batch(it.part, ("pos", "uv")))
                         continue
                     if it.caster_batch is None:
                         it.caster_batch = gu.part_batch(it.part, ("pos",))

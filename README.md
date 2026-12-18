@@ -63,7 +63,7 @@ Maps are read from each material's **Principled BSDF**:
 
 Inputs without an image use the socket's value. **Material Properties > Roblox Surface** sets what Blender has no equivalent for:
 - the object type: MeshPart + SurfaceAppearance, or Part/SpecialMesh + TextureId;
-- AlphaMode;
+- AlphaMode: Overlay, Transparency, TintMask or Opaque, as in Studio (use Transparency for see-through textures such as leaves), plus a "Cut-out (not in Roblox)" option that cuts hard at alpha 0.5;
 - the SurfaceAppearance and Part colours;
 - EmissiveTint and EmissiveStrength;
 - DoubleSided.
