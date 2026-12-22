@@ -14,6 +14,7 @@ GEOMETRY_TYPES = {"MESH", "CURVE", "SURFACE", "META", "FONT", "CURVES"}
 SKYLIGHT_SETTLE = 0.5        # seconds of unchanged geometry before the voxel skylight is re-baked
 SLOW_EXTRACT = 0.04          # meshes whose re-extraction takes longer than this (s) are updated ...
 EDIT_SETTLE = 0.25           # ... once their edits (Edit Mode, sculpting, modifiers) pause this long
+_NO_TANGENTS: set = set()    # objects already reported as having no usable tangents (logged once)
 _ENGINES: list = []          # weak references to live viewport engines (for the deferred-update timer)
 
 
@@ -153,6 +154,10 @@ class RobloxStudioEngine(bpy.types.RenderEngine):
                         or (name in self.deferred and now - self.deferred[name] >= EDIT_SETTLE)):
                     t0 = time.perf_counter()
                     self.parts[name] = self._extract(ob, need_tan)
+                    if any(p.cache.get("tangents_failed") for p in self.parts[name]) and name not in _NO_TANGENTS:
+                        _NO_TANGENTS.add(name)
+                        print(f"Roblox Studio: {name}: no tangents could be made (missing or degenerate UVs), "
+                              "so its normal map is ignored", flush=True)
                     self.extract_s[name] = time.perf_counter() - t0
                     self.deferred.pop(name, None)
                     self.geometry_changed_at = now

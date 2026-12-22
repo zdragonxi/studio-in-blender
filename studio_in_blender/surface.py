@@ -117,9 +117,66 @@ class MeshPart:
     uid: int = field(default_factory=lambda: next(_PART_UIDS))   # unique for the session (id() is reused)
 
 
+def _read_tangents(me) -> tuple:
+    nl = len(me.loops)
+    t = np.empty(nl * 3, np.float32); me.loops.foreach_get("tangent", t)
+    sgn = np.empty(nl, np.float32); me.loops.foreach_get("bitangent_sign", sgn)
+    return t.reshape(-1, 3), sgn
+
+
+def _mikk_tangents(me, uvmap: str, corner_normals: np.ndarray):
+    """MikkTSpace tangents per corner of `me`: (tangent (n, 3), sign (n,)), or None if they can't be made.
+    Blender computes them only for tris and quads. With n-gons, the n-gons of `me` are triangulated in place
+    (`me` is the temporary to_mesh() copy, read in full before this is called), its corner normals are set back
+    to the original ones (custom normals, sharp edges, Smooth by Angle), and the tangents are mapped back to
+    the original corners. No data-block is created (this runs inside viewport engine callbacks), the user's
+    mesh is never touched, and no failure leaves this function."""
+    try:
+        me.calc_tangents(uvmap=uvmap)                    # tris / quads: exactly as before
+        return _read_tangents(me)
+    except Exception:                                    # noqa: BLE001
+        pass
+    bm = None
+    try:
+        nl = len(me.loops)
+        sides = np.empty(len(me.polygons), np.int32)
+        me.polygons.foreach_get("loop_total", sides)
+        if not (sides > 4).any():
+            return None                                  # failed for another reason (e.g. degenerate UVs)
+        import bmesh
+        bm = bmesh.new()
+        bm.from_mesh(me)
+        src = bm.loops.layers.int.new("_studio_src_corner")
+        i = 0
+        for f in bm.faces:                               # same face and corner order as `me`
+            for lp in f.loops:
+                lp[src] = i
+                i += 1
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4],
+                              quad_method="BEAUTY", ngon_method="BEAUTY")
+        bm.to_mesh(me)                                   # the temporary copy only
+        bm.free()
+        bm = None
+        idx = np.empty(len(me.loops), np.int32)
+        me.attributes["_studio_src_corner"].data.foreach_get("value", idx)
+        me.normals_split_custom_set(corner_normals[idx].tolist())
+        me.calc_tangents(uvmap=uvmap)
+        t, sgn = _read_tangents(me)
+        tan = np.zeros((nl, 3), np.float32); w = np.ones(nl, np.float32)
+        tan[idx], w[idx] = t, sgn                        # a split corner gets one of its triangles' values
+        return tan, w
+    except Exception:                                    # noqa: BLE001 - any failure: no tangents
+        return None
+    finally:
+        if bm is not None:
+            bm.free()
+
+
 def extract_mesh(me, tangents: bool = True) -> list[MeshPart]:
-    """Per-corner arrays grouped by material slot. `me` must allow calc_tangents (a to_mesh copy).
-    tangents=False skips MikkTSpace (only normal maps read them); the tangent is then (1, 0, 0, 1)."""
+    """Per-corner arrays grouped by material slot. `me` must be a to_mesh() copy: it allows calc_tangents and,
+    when it has n-gons and tangents are wanted, its n-gons are triangulated in place (read it before, not after).
+    tangents=False skips MikkTSpace (only normal maps read them); the tangent is then (1, 0, 0, 1).
+    If tangents can't be made (no UVs, degenerate UVs), w = 0 and the surface ignores its normal map."""
     me.calc_loop_triangles()
     lt = me.loop_triangles
     n = len(lt)
@@ -146,6 +203,7 @@ def extract_mesh(me, tangents: bool = True) -> list[MeshPart]:
     N = np.empty(len(cn) * 3, np.float32); cn.foreach_get("vector", N)
     uv = np.zeros((nl, 2), np.float32)
     tan = np.zeros((nl, 4), np.float32); tan[:, 0] = 1.0; tan[:, 3] = 1.0
+    failed = tangents and me.uv_layers.active is None
     layer = me.uv_layers.active
     if layer is not None:
         at = me.attributes.get(layer.name)
@@ -154,13 +212,13 @@ def extract_mesh(me, tangents: bool = True) -> list[MeshPart]:
         else:
             layer.data.foreach_get("uv", uv.ravel())
         if tangents:
-            try:
-                me.calc_tangents(uvmap=layer.name)
-                t = np.empty(nl * 3, np.float32); me.loops.foreach_get("tangent", t)
-                sgn = np.empty(nl, np.float32); me.loops.foreach_get("bitangent_sign", sgn)
-                tan[:, :3] = t.reshape(-1, 3); tan[:, 3] = sgn
-            except RuntimeError:               # n-gons with degenerate UVs etc.: no normal mapping
-                pass
+            got = _mikk_tangents(me, layer.name, N.reshape(-1, 3))
+            if got is not None:
+                tan[:, :3], tan[:, 3] = got
+            else:                              # no usable tangents: w = 0 tells the shader to skip the map
+                failed = True
+    if failed:
+        tan[:, 3] = 0.0
     P3, N3 = P.reshape(-1, 3), N.reshape(-1, 3)
     out = []
     mats = np.unique(mi)
@@ -172,6 +230,8 @@ def extract_mesh(me, tangents: bool = True) -> list[MeshPart]:
             v, c = tv[sel], tl[sel]
         part = MeshPart(int(m), {"pos": P3[v], "nor": N3[c], "tng": tan[c], "uv": uv[c]}, int(len(v) // 3))
         part.cache["tangents"] = tangents
+        if failed:
+            part.cache["tangents_failed"] = True
         out.append(part)
     return out
 

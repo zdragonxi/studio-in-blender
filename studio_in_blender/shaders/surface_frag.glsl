@@ -82,7 +82,7 @@ void main()
   float facing = gl_FrontFacing ? 1.0 : -1.0;
   vec3 Ng = normalize(v_nor) * facing;
   vec3 N = Ng;
-  if (mat.hasMaps.w > 0.5 && mat.mode.y < 0.5) {
+  if (mat.hasMaps.w > 0.5 && mat.mode.y < 0.5 && abs(v_tan.w) > 0.5) {   /* w = 0: no tangents, geometric normal */
     vec3 n_ts = texture(normalTex, v_uv).rgb * 2.0 - 1.0;
     float nfade = clamp(1.0 - dist * frame.fade.x, 0.0, 1.0);
     n_ts = mix(vec3(0.0, 0.0, 1.0), n_ts, nfade);
